@@ -32,6 +32,7 @@ from core.config import (
     APP_VERSION,
     DEFAULT_AUDIO,
     DEFAULT_CODEC,
+    DEFAULT_FOLLOW_ACTIVE,
     DEFAULT_LANG,
     DEFAULT_RECURSIVE,
     LOG_PATH,
@@ -122,6 +123,7 @@ class Api:
         self.eject_after = False
         self.history = saved_prefs.get("history") or {"files": 0, "saved_bytes": 0}
         self.measure_quality = False
+        self.follow_active = bool(saved_prefs.get("follow_active", DEFAULT_FOLLOW_ACTIVE))
         self.finish_id = 0
 
         self.jobs: list[Job] = []
@@ -460,6 +462,7 @@ class Api:
             "shutdown_error": self._shutdown_error,
             "eject_after": self.eject_after,
             "measure_quality": self.measure_quality,
+            "follow_active": self.follow_active,
             "history_text": self._history_text(),
             "trash": self.trash,
             "trash_available": trash_available(),
@@ -530,6 +533,11 @@ class Api:
     def set_measure_quality(self, value: bool) -> dict:
         if not self.running:
             self.measure_quality = bool(value)
+        return self.get_state()
+
+    def set_follow_active(self, value: bool) -> dict:
+        self.follow_active = bool(value)
+        prefs.remember(follow_active=self.follow_active)
         return self.get_state()
 
     def set_lang(self, key: str) -> dict:

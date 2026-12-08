@@ -387,6 +387,20 @@ body {
 .row--off .row__name,
 .row--off .row__detail { opacity: 0.4; }
 
+.files--follow .row:not(.row--active) { opacity: 0.62; }
+
+.row--active {
+  background: rgba(219, 22, 113, 0.11);
+  box-shadow: inset 2.5px 0 0 var(--accent);
+}
+
+.row--active.row--active-verify {
+  background: rgba(169, 155, 240, 0.10);
+  box-shadow: inset 2.5px 0 0 var(--stage-verify);
+}
+
+.row--active .row__name { color: #fff; }
+
 .row__name {
   font-size: 13.5px;
   font-weight: 500;

@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 APP_NAME = "BitShift"
-APP_VERSION = "3.13.0"
+APP_VERSION = "3.13.1"
 BUNDLED_TOOLS_SUBDIR = "bin"
 NOTICE_NAMES = ("LICENSE", "COPYING.GPLv2", "THIRD-PARTY.md", "THIRD-PARTY.ru.md")
 BUNDLE_REQUIRED = (
@@ -40,6 +40,7 @@ DEFAULT_MODE = "arc"
 DEFAULT_CODEC = "hevc"
 DEFAULT_AUDIO = "aac"
 DEFAULT_RECURSIVE = True
+DEFAULT_FOLLOW_ACTIVE = False
 
 AUDIO_BITRATE = "256k"
 AUDIO_NOMINAL_BITRATE = 256_000

@@ -18,6 +18,7 @@ const UI = {
   opt_shutdown: { ru: 'Выключить мак после конвертации', en: 'Shut down the Mac when finished' },
   opt_eject: { ru: 'Извлечь диск(и) после конвертации', en: 'Eject the volume(s) when finished' },
   opt_vmaf: { ru: 'Проверять качество (VMAF) — медленнее', en: 'Check quality (VMAF) — slower' },
+  opt_follow: { ru: 'Следить за текущим файлом', en: 'Follow active file' },
   opt_trash: { ru: 'Удалять исходники в Корзину после проверки', en: 'Move originals to Trash after verifying' },
   btn_browse: { ru: 'Обзор…', en: 'Browse…' },
   btn_refresh: { ru: 'Обновить', en: 'Refresh' },
@@ -234,11 +235,25 @@ function renderFiles(files) {
   }
 
   const running = state && state.running;
+  const followOn = Boolean(state && state.follow_active && running);
+  host.classList.toggle('files--follow', followOn);
   const shown = files.filter((f) => matchesFilter(f, activeFilter));
+  const activePriority = { encoding: 0, verifying: 1, copying: 2, moving: 3 };
+  let focusRow = null;
+  let focusRank = 99;
 
   for (const file of shown) {
     const row = document.createElement('div');
-    row.className = 'row' + (file.selected ? '' : ' row--off');
+    const rank = activePriority[file.state_key];
+    const isActive = followOn && rank !== undefined;
+    row.className = 'row'
+      + (file.selected ? '' : ' row--off')
+      + (isActive ? ' row--active' : '')
+      + (isActive && file.state_key === 'verifying' ? ' row--active-verify' : '');
+    if (isActive && rank < focusRank) {
+      focusRank = rank;
+      focusRow = row;
+    }
 
     const check = document.createElement('label');
     check.className = 'check';
@@ -284,6 +299,15 @@ function renderFiles(files) {
     row.appendChild(badge);
 
     host.appendChild(row);
+  }
+
+  if (followOn && focusRow) {
+    const hostRect = host.getBoundingClientRect();
+    const rowRect = focusRow.getBoundingClientRect();
+    if (rowRect.top < hostRect.top + 12 || rowRect.bottom > hostRect.bottom - 12) {
+      const delta = rowRect.top - hostRect.top - Math.round(host.clientHeight * 0.28);
+      host.scrollTop = Math.max(0, host.scrollTop + delta);
+    }
   }
 }
 
@@ -341,6 +365,7 @@ function render() {
   $('opt-shutdown').checked = state.shutdown_after;
   $('opt-eject').checked = state.eject_after;
   $('opt-vmaf').checked = state.measure_quality;
+  $('opt-follow').checked = Boolean(state.follow_active);
   $('opt-trash').checked = state.trash;
 
   $('history-row').hidden = !state.history_text;
@@ -351,6 +376,7 @@ function render() {
   $('opt-shutdown').disabled = false;
   $('opt-eject').disabled = state.running;
   $('opt-vmaf').disabled = state.running;
+  $('opt-follow').disabled = false;
   $('opt-trash').disabled = state.running || !state.trash_available;
 
   renderResume();
@@ -570,6 +596,10 @@ $('opt-eject').addEventListener('change', (e) => {
 
 $('opt-vmaf').addEventListener('change', (e) => {
   window.pywebview.api.set_measure_quality(e.target.checked).then(applyFromApi);
+});
+
+$('opt-follow').addEventListener('change', (e) => {
+  window.pywebview.api.set_follow_active(e.target.checked).then(applyFromApi);
 });
 
 $('btn-cancel-shutdown').addEventListener('click', () => {
