@@ -24,6 +24,7 @@ from .config import (
     VERIFY_JOBS_WHILE_ENCODING,
     VERIFY_SRC_FRAMES_SHARE,
     VERIFY_START_SHARE,
+    VMAF_VERIFY_JOBS,
 )
 from .encode import (
     carry_timestamps, error_summary, is_result_name, result_path, run_encode,
@@ -137,10 +138,15 @@ def job_label(path: Path, root: Path, *, recursive: bool, many_roots: bool) -> s
     return f"{root.name}/{tail}" if many_roots else tail
 
 
-def scan(settings: Settings) -> tuple[list[Job], list[Job]]:
+def scan(
+    settings: Settings,
+    *,
+    resume_verify: set[Path] | None = None,
+) -> tuple[list[Job], list[Job]]:
     roots = settings.roots()
     many = len(roots) > 1
     pattern = "**/*" if settings.recursive else "*"
+    verify_set = {p.resolve() for p in resume_verify} if resume_verify else set()
     todo: list[Job] = []
     skipped: list[Job] = []
     seen: set[Path] = set()
@@ -203,6 +209,14 @@ def scan(settings: Settings) -> tuple[list[Job], list[Job]]:
         job = make_job(path, root, size, info, target, dst)
 
         if dst.exists():
+            if resolved in verify_set:
+                job.encoded = dst
+                job.state = State.ENCODED
+                job.progress = 1.0
+                claim = str(resolved.with_name(dst.name)).casefold()
+                claimed[claim] = path
+                todo.append(job)
+                return
             job.state = State.SKIPPED
             job.message = f"результат уже есть ({dst.name})"
             skipped.append(job)
@@ -533,6 +547,8 @@ class Pipeline:
                     if self._encoding_now > 0
                     else self.settings.verify_jobs
                 )
+                if self.settings.measure_quality:
+                    limit = min(limit, VMAF_VERIFY_JOBS)
                 if self._verifying_now < max(1, limit):
                     break
                 self._cond.wait(timeout=0.5)
@@ -550,10 +566,13 @@ class Pipeline:
                     self._on_update(job)
 
             if job.src_frames is None and frames_countable(job.src):
-                try:
-                    job.src_frames = count_frames(job.src, on_pid=self._track_pid)
-                except ProbeError:
-                    job.src_frames = None
+                if job.info.nb_frames > 0:
+                    job.src_frames = job.info.nb_frames
+                else:
+                    try:
+                        job.src_frames = count_frames(job.src, on_pid=self._track_pid)
+                    except ProbeError:
+                        job.src_frames = None
             job.progress = VERIFY_SRC_FRAMES_SHARE
             self._update(job)
 
@@ -681,10 +700,17 @@ class Pipeline:
                  ThreadPoolExecutor(max_workers=self.settings.effective_jobs()) as encoders, \
                  ThreadPoolExecutor(max_workers=self.settings.verify_jobs) as verifiers:
                 verify_futures: list = []
-                staged = {job.src: copiers.submit(self._stage_in, job)
-                          for job in self.jobs}
+                staged = {
+                    job.src: copiers.submit(self._stage_in, job)
+                    for job in self.jobs
+                    if not (job.encoded is not None and job.encoded.exists())
+                }
 
                 def encode_then_verify(job: Job) -> None:
+                    if job.encoded is not None and job.encoded.exists():
+                        if not self._stop.is_set():
+                            verify_futures.append(verifiers.submit(self._verify_one, job))
+                        return
                     staged[job.src].result()
                     if not self._stop.is_set():
                         self._update(job, State.QUEUED)

@@ -12,6 +12,7 @@ from .config import (
     EMPTY_COLOR_VALUES,
     PROBE_CACHE_MAX,
     PROBE_TIMEOUT,
+    UNSUPPORTED_AUDIO_CODECS,
 )
 from .tools import tool_path
 
@@ -36,6 +37,8 @@ class MediaInfo:
     audio_codec: str = ""
     audio_channels: int = 0
     audio_bit_rate: int = 0
+    audio_stream_index: int | None = None
+    nb_frames: int = 0
 
     @property
     def pixel_rate(self) -> float:
@@ -131,6 +134,22 @@ def _parse_fps(raw: object) -> float:
     return float(frac) if frac.denominator else 0.0
 
 
+def _pick_audio_stream(streams: list[dict]) -> dict | None:
+    """Pick the best usable audio stream, skipping unsupported codecs like apple_apac."""
+    audio_streams = [s for s in streams if s.get("codec_type") == "audio"]
+    if not audio_streams:
+        return None
+    usable = [
+        s for s in audio_streams
+        if str(s.get("codec_name") or "").lower() not in UNSUPPORTED_AUDIO_CODECS
+    ]
+    candidates = usable or audio_streams
+    for s in candidates:
+        if (s.get("disposition") or {}).get("default") == 1:
+            return s
+    return candidates[0]
+
+
 def _probe_now(path: Path) -> MediaInfo:
     out = _run(
         [
@@ -152,7 +171,7 @@ def _probe_now(path: Path) -> MediaInfo:
     fmt = data.get("format") or {}
 
     video = next((s for s in streams if s.get("codec_type") == "video"), None)
-    audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    audio = _pick_audio_stream(streams)
     if video is None:
         raise ProbeError("в файле нет видеодорожки")
 
@@ -167,6 +186,9 @@ def _probe_now(path: Path) -> MediaInfo:
     info.audio_codec = str(audio.get("codec_name") or "") if audio else ""
     info.audio_channels = _to_int(audio.get("channels")) if audio else 0
     info.audio_bit_rate = _to_int(audio.get("bit_rate")) if audio else 0
+    info.audio_stream_index = (
+        _to_int(audio["index"]) if audio and "index" in audio else None
+    )
 
     info.fps = _parse_fps(video.get("r_frame_rate")) or _parse_fps(
         video.get("avg_frame_rate")
@@ -175,6 +197,7 @@ def _probe_now(path: Path) -> MediaInfo:
     info.duration = _to_float(video.get("duration")) or _to_float(
         fmt.get("duration")
     )
+    info.nb_frames = _to_int(video.get("nb_frames"))
 
     info.bit_rate = _to_int(video.get("bit_rate")) or _to_int(fmt.get("bit_rate"))
 

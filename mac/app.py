@@ -14,7 +14,9 @@ import webview
 from PyObjCTools import AppHelper
 
 from core.estimate import forecast_bytes, forecast_total
-from core import prefs
+from core import prefs, session
+from core.dock import DockProgress
+from core.encode import result_path
 from core.lang import human_size as size_text, normalize as normalize_lang, t as tr
 from core.eta import Estimator
 from core.modes import (
@@ -37,8 +39,10 @@ from core.config import (
     NS_SEPARATOR_NONE,
     NS_TITLE_HIDDEN,
     NS_TOOLBAR_UNIFIED,
+    PREFS_PATH,
     PROGRESS_WEIGHT_AFTER_ENCODE,
     PROGRESS_WEIGHT_ENCODING,
+    SESSION_PATH,
     SHUTDOWN_COMMAND,
     SHUTDOWN_DELAY,
     GLASS_ATTEMPTS,
@@ -104,7 +108,7 @@ def all_source_extensions() -> list[str]:
 
 
 class Api:
-    def __init__(self) -> None:
+    def __init__(self, *, session_path: Path = SESSION_PATH) -> None:
         self.folders: list[Path] = []
         self.files: list[Path] = []
         self.mode = DEFAULT_MODE
@@ -137,6 +141,15 @@ class Api:
         self._trash_key: tuple | None = None
         self._trash_cache: list[Job] = []
         self._window: webview.Window | None = None
+        self._dock = DockProgress()
+        self._drag_zone = False
+        self._drag_monitor = None
+        self._session_path = session_path
+        self._resume_verify: set[Path] = set()
+        self._last_session_sig: tuple | None = None
+        self._closing = False
+        self.resume_info: dict | None = None
+        self._try_restore_session()
 
 
     def _codec_name(self, key: str) -> str:
@@ -150,6 +163,9 @@ class Api:
 
     def attach(self, window: webview.Window) -> None:
         self._window = window
+
+    def _sync_dock(self, percent: float) -> None:
+        self._dock.update(percent, active=self.running, paused=self.paused)
 
     @property
     def running(self) -> bool:
@@ -382,6 +398,7 @@ class Api:
         source_bytes = sum(j.src_bytes for j in selected)
         saved = sum(j.saved_bytes for j in selected)
         percent, summary = self._summary()
+        self._sync_dock(percent)
 
         files = [self._file_payload(j, False) for j in self.jobs]
         files += [self._file_payload(j, True) for j in self.skipped]
@@ -464,18 +481,23 @@ class Api:
             "percent": percent,
             "summary": summary,
             "trashable": len(self._trashable()),
+            "resume": self.resume_info,
         }
 
 
     def set_mode(self, key: str) -> dict:
         if not self.running and key in MODES_BY_KEY:
             self.mode = key
+            if self.resume_info is not None:
+                self._clear_resume()
             self._rescan()
         return self.get_state()
 
     def set_codec(self, key: str) -> dict:
         if not self.running and key in CODECS:
             self.codec = key
+            if self.resume_info is not None:
+                self._clear_resume()
             self._rescan()
         return self.get_state()
 
@@ -491,24 +513,13 @@ class Api:
         return self.get_state()
 
     def set_drag(self, enabled: bool) -> None:
-        view = self._browser_view()
-        if view is None:
-            return
-        view.frameless = bool(enabled)
-        view.easy_drag = bool(enabled)
-
-    def _browser_view(self):
-        if self._window is None:
-            return None
-        try:
-            from webview.platforms.cocoa import BrowserView
-        except ImportError:
-            return None
-        return BrowserView.instances.get(self._window.uid)
+        self._drag_zone = bool(enabled)
 
     def set_shutdown_after(self, value: bool) -> dict:
-        if not self.running:
-            self.shutdown_after = bool(value)
+        self.shutdown_after = bool(value)
+        if not self.shutdown_after:
+            self._shutdown_at = None
+            self._shutdown_error = ""
         return self.get_state()
 
     def set_eject_after(self, value: bool) -> dict:
@@ -567,6 +578,7 @@ class Api:
                 files.append(path)
 
         if folders or files:
+            self._clear_resume()
             self.folders = folders
             self.files = files
             self.deselected.clear()
@@ -599,6 +611,7 @@ class Api:
         done.wait()
 
         if picked:
+            self._clear_resume()
             folders: list[Path] = []
             files: list[Path] = []
             for raw in picked:
@@ -618,7 +631,128 @@ class Api:
     def _rescan(self) -> None:
         if not self.folder:
             return
-        self.jobs, self.skipped = scan(self._settings())
+        self.jobs, self.skipped = scan(
+            self._settings(), resume_verify=self._resume_verify
+        )
+
+    def _clear_resume(self, *, delete_file: bool = True) -> None:
+        self.resume_info = None
+        self._resume_verify.clear()
+        self._last_session_sig = None
+        if delete_file:
+            session.clear(self._session_path)
+
+    def _try_restore_session(self) -> None:
+        data = session.load(self._session_path)
+        if not data:
+            return
+
+        folders = [Path(p) for p in data.get("folders", []) if p]
+        files = [Path(p) for p in data.get("files", []) if p]
+        if not any(p.exists() for p in folders + files):
+            return
+
+        self.folders = folders
+        self.files = files
+        mode = data.get("mode")
+        if mode in MODES_BY_KEY:
+            self.mode = mode
+        codec = data.get("codec")
+        if codec in CODECS:
+            self.codec = codec
+        audio = data.get("audio")
+        if audio in AUDIO_MODES_BY_KEY:
+            self.audio = audio
+        if "recursive" in data:
+            self.recursive = bool(data["recursive"])
+        if "trash" in data:
+            self.trash = bool(data["trash"]) and trash_available()
+        if "measure_quality" in data:
+            self.measure_quality = bool(data["measure_quality"])
+        if "eject_after" in data:
+            self.eject_after = bool(data["eject_after"])
+        if "shutdown_after" in data:
+            self.shutdown_after = bool(data["shutdown_after"])
+        self.deselected = {Path(p) for p in data.get("deselected", []) if p}
+
+        done_set = {str(p) for p in data.get("done_files", [])}
+        verify_raw = [str(p) for p in data.get("encoded_unverified", [])]
+        verify_set = set(verify_raw)
+        codec_obj = CODECS[self.codec]
+        for raw in data.get("encoding_now", []):
+            s = str(raw)
+            if s in done_set or s in verify_set:
+                continue
+            partial = result_path(Path(s), codec_obj)
+            if partial.exists():
+                try:
+                    partial.unlink()
+                except OSError:
+                    pass
+
+        self._resume_verify = {Path(p) for p in verify_raw}
+        self._rescan()
+
+        selected = self._selected_jobs()
+        to_verify = sum(1 for j in selected if j.encoded is not None)
+        to_encode = len(selected) - to_verify
+        if not selected:
+            session.clear(self._session_path)
+            self._resume_verify.clear()
+            return
+        self.resume_info = {
+            "to_encode": to_encode,
+            "to_verify": to_verify,
+            "total": len(selected),
+        }
+
+    def _save_session(self, *, force: bool = False) -> None:
+        snap = session.snapshot(
+            folders=self.folders,
+            files=self.files,
+            deselected=self.deselected,
+            mode=self.mode,
+            codec=self.codec,
+            audio=self.audio,
+            recursive=self.recursive,
+            trash=self.trash,
+            measure_quality=self.measure_quality,
+            eject_after=self.eject_after,
+            shutdown_after=self.shutdown_after,
+            jobs=self.jobs,
+        )
+        sig = (
+            tuple(snap["encoded_unverified"]),
+            tuple(snap["encoding_now"]),
+            tuple(snap["done_files"]),
+            snap["active"],
+            snap["shutdown_after"],
+            snap["eject_after"],
+        )
+        if not force and sig == self._last_session_sig:
+            return
+        self._last_session_sig = sig
+        if snap["active"]:
+            session.save(snap, self._session_path)
+        else:
+            session.clear(self._session_path)
+
+    def resume_session(self) -> dict:
+        self.resume_info = None
+        return self.start()
+
+    def dismiss_session(self) -> dict:
+        self._clear_resume(delete_file=True)
+        self._rescan()
+        return self.get_state()
+
+    def on_closing(self) -> None:
+        self._closing = True
+        if self.running and self.pipeline is not None:
+            self._save_session(force=True)
+            self.pipeline.stop()
+            if self.worker is not None:
+                self.worker.join(timeout=5.0)
 
 
     def start(self) -> dict:
@@ -628,6 +762,7 @@ class Api:
             jobs = self._selected_jobs()
             if not jobs:
                 return self.get_state()
+            self.resume_info = None
             self._launch(jobs)
         return self.get_state()
 
@@ -656,9 +791,14 @@ class Api:
                 if natural:
                     self.finish_id += 1
                     self._record_history()
+                    self._clear_resume(delete_file=True)
                     send_notification(self._t("notify_title"), self._notify_text())
                     play_completion_sound()
+                else:
+                    if not self._closing:
+                        self._save_session(force=True)
                 self._push()
+                self._dock.clear()
                 if self.eject_after and natural:
                     self._eject_volumes()
                 if self.shutdown_after and natural:
@@ -811,6 +951,7 @@ class Api:
     def _push_loop(self) -> None:
         while self.running or self._shutdown_at is not None:
             self._push()
+            self._save_session()
             time.sleep(WINDOW_PUSH_INTERVAL)
         self._push()
 
@@ -922,6 +1063,10 @@ def apply_native_titlebar(window: webview.Window) -> None:
     def apply() -> None:
         try:
             native.setStyleMask_(native.styleMask() | NS_FULL_SIZE_CONTENT_VIEW)
+            native.setCollectionBehavior_(
+                native.collectionBehavior()
+                | AppKit.NSWindowCollectionBehaviorFullScreenPrimary
+            )
             native.setTitlebarAppearsTransparent_(True)
             native.setTitleVisibility_(NS_TITLE_HIDDEN)
 
@@ -950,6 +1095,61 @@ def setup_drag_drop(window: webview.Window, api: Api) -> None:
     window.dom.body.events.drop += on_drop
 
 
+def install_native_drag(window: webview.Window, api: Api) -> None:
+    native = wait_for_native(window)
+    if native is None:
+        return
+
+    def attach() -> None:
+        if api._drag_monitor is not None:
+            return
+
+        def on_mouse_down(event):
+            try:
+                if event.window() is not native or not api._drag_zone:
+                    return event
+                ctrl_mask = getattr(AppKit, "NSEventModifierFlagControl", 1 << 18)
+                if event.modifierFlags() & ctrl_mask:
+                    return event
+                loc = event.locationInWindow()
+                frame = native.frame()
+                if loc.x < 80.0 and loc.y > frame.size.height - 44.0:
+                    return event
+                theme_root = native.contentView().superview()
+                if theme_root is not None:
+                    hit = theme_root.hitTest_(loc)
+                    if isinstance(hit, AppKit.NSButton):
+                        return event
+                if event.clickCount() == 2:
+                    native.performZoom_(None)
+                    return None
+                if event.clickCount() == 1:
+                    native.performWindowDragWithEvent_(event)
+                    return None
+            except Exception:
+                return event
+            return event
+
+        api._drag_monitor = (
+            AppKit.NSEvent.addLocalMonitorForEventsMatchingMask_handler_(
+                AppKit.NSEventMaskLeftMouseDown, on_mouse_down
+            )
+        )
+
+    AppHelper.callAfter(attach)
+
+
+def remove_native_drag(api: Api) -> None:
+    monitor = api._drag_monitor
+    api._drag_monitor = None
+    if monitor is None:
+        return
+    try:
+        AppKit.NSEvent.removeMonitor_(monitor)
+    except Exception:
+        pass
+
+
 def main() -> int:
     api = Api()
     api._start_caffeinate()
@@ -972,8 +1172,13 @@ def main() -> int:
     window.events.shown += lambda: apply_glass(window)
     window.events.shown += apply_dock_identity
     window.events.shown += lambda: setup_drag_drop(window, api)
+    window.events.shown += lambda: install_native_drag(window, api)
+    window.events.closing += api.on_closing
     apply_dark_appearance()
     webview.start(apply_native_titlebar, window)
+    api.on_closing()
+    remove_native_drag(api)
+    api._dock.clear()
     api._stop_caffeinate()
     return 0
 

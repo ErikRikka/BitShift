@@ -34,6 +34,20 @@ const UI = {
   btn_to_trash: { ru: 'В Корзину', en: 'Move to Trash' },
   btn_cancel_shutdown: { ru: 'Не выключать', en: 'Keep it on' },
   btn_got_it: { ru: 'Понятно', en: 'Got it' },
+  btn_resume_session: { ru: 'Продолжить', en: 'Resume' },
+  btn_dismiss_session: { ru: 'Сбросить', en: 'Dismiss' },
+  resume_both: {
+    ru: 'Прошлая сессия прервана: осталось сжать {encode}, проверить {verify}',
+    en: 'Previous session interrupted: {encode} left to encode, {verify} to verify',
+  },
+  resume_encode: {
+    ru: 'Прошлая сессия прервана: осталось сжать {encode} файл(ов)',
+    en: 'Previous session interrupted: {encode} file(s) left to encode',
+  },
+  resume_verify: {
+    ru: 'Прошлая сессия прервана: осталось проверить {verify} файл(ов)',
+    en: 'Previous session interrupted: {verify} file(s) left to verify',
+  },
   shutdown_failed: { ru: 'Выключить мак не вышло: {error}', en: 'Could not shut the Mac down: {error}' },
   shutdown_in: { ru: 'Мак выключится через {clock}', en: 'The Mac shuts down in {clock}' },
   group_mode: { ru: 'Режим', en: 'Mode' },
@@ -334,11 +348,12 @@ function render() {
 
   $('opt-recursive').disabled = state.running || state.files_only;
   $('opt-recursive').closest('.check').title = state.files_only ? ui('recursive_off') : '';
-  $('opt-shutdown').disabled = state.running;
+  $('opt-shutdown').disabled = false;
   $('opt-eject').disabled = state.running;
   $('opt-vmaf').disabled = state.running;
   $('opt-trash').disabled = state.running || !state.trash_available;
 
+  renderResume();
   renderShutdown();
 
   $('btn-browse').disabled = state.running;
@@ -415,6 +430,23 @@ function clockText(seconds) {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function renderResume() {
+  const box = $('resume');
+  const r = state.resume;
+  if (!r || state.running) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  if (r.to_encode > 0 && r.to_verify > 0) {
+    $('resume-text').textContent = ui('resume_both', { encode: r.to_encode, verify: r.to_verify });
+  } else if (r.to_verify > 0) {
+    $('resume-text').textContent = ui('resume_verify', { verify: r.to_verify });
+  } else {
+    $('resume-text').textContent = ui('resume_encode', { encode: r.to_encode });
+  }
 }
 
 function renderShutdown() {
@@ -544,25 +576,36 @@ $('btn-cancel-shutdown').addEventListener('click', () => {
   window.pywebview.api.cancel_shutdown().then(applyFromApi);
 });
 
+$('btn-resume-session').addEventListener('click', () => {
+  window.pywebview.api.resume_session().then(applyFromApi);
+});
+
+$('btn-dismiss-session').addEventListener('click', () => {
+  window.pywebview.api.dismiss_session().then(applyFromApi);
+});
+
 $('opt-trash').addEventListener('change', (e) => {
   window.pywebview.api.set_trash(e.target.checked).then(applyFromApi);
 });
 
 function setupWindowDrag() {
   const api = () => (window.pywebview && window.pywebview.api) || null;
-  const drag = (on) => {
+  let lastDrag = false;
+  const syncDrag = (on) => {
+    if (on === lastDrag) return;
+    lastDrag = on;
     const a = api();
     if (a && a.set_drag) a.set_drag(on);
   };
 
-  for (const zone of document.querySelectorAll('.side__head, .main__head')) {
-    zone.addEventListener('mouseenter', () => drag(true));
-    zone.addEventListener('mouseleave', () => drag(false));
-  }
-  for (const btn of document.querySelectorAll('.main__head .btn, .main__head .check')) {
-    btn.addEventListener('mouseenter', () => drag(false));
-    btn.addEventListener('mouseleave', () => drag(true));
-  }
+  document.addEventListener('mousemove', (e) => {
+    const el = e.target;
+    const inHead = Boolean(el && el.closest && el.closest('.side__head, .main__head'));
+    const onControl = Boolean(el && el.closest && el.closest('button, input, label, a, [role="button"]'));
+    syncDrag(inHead && !onControl);
+  }, { passive: true });
+  document.addEventListener('mouseleave', () => syncDrag(false));
+  window.addEventListener('blur', () => syncDrag(false));
 }
 
 function setupDropZone() {

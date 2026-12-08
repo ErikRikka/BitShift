@@ -43,12 +43,14 @@ def run_with_progress(
     *,
     duration: float = 0.0,
     on_progress: Callable[[float], None] | None = None,
+    on_frame: Callable[[int], None] | None = None,
     on_pid: Callable[[int, bool], None] | None = None,
 ) -> tuple[int, str]:
     live = on_progress is not None and duration > 0
+    read_stdout = live or on_frame is not None
     proc = subprocess.Popen(
         list(args),
-        stdout=subprocess.PIPE if live else subprocess.DEVNULL,
+        stdout=subprocess.PIPE if read_stdout else subprocess.DEVNULL,
         stderr=subprocess.PIPE,
         text=True, encoding="utf-8", errors="replace",
     )
@@ -66,13 +68,17 @@ def run_with_progress(
     pump.start()
 
     try:
-        if live and proc.stdout is not None and on_progress is not None:
+        if read_stdout and proc.stdout is not None:
             for line in proc.stdout:
-                if line.startswith("out_time_us="):
+                if live and on_progress is not None and line.startswith("out_time_us="):
                     raw = line.split("=", 1)[1].strip()
                     if raw.isdigit():
                         done = int(raw) / 1_000_000 / duration
                         on_progress(min(max(done, 0.0), 1.0))
+                elif on_frame is not None and line.startswith("frame="):
+                    raw = line.split("=", 1)[1].strip()
+                    if raw.isdigit():
+                        on_frame(int(raw))
             proc.stdout.close()
         proc.wait()
         pump.join(timeout=10)
@@ -148,6 +154,13 @@ def build_command(
 
     args += ["-i", str(src)]
 
+    args += ["-map", "0:v:0"]
+    if info.audio_codec:
+        if info.audio_stream_index is not None:
+            args += ["-map", f"0:{info.audio_stream_index}"]
+        else:
+            args += ["-map", "0:a:0"]
+
     pix_fmt = _pix_fmt_for(info, codec)
     if pix_fmt:
         args += ["-pix_fmt", pix_fmt]
@@ -172,6 +185,8 @@ def build_command(
     args += info.color_args()
 
     args += audio_args(info, audio_mode)
+    if info.audio_codec:
+        args += ["-disposition:a:0", "default"]
 
     args += ["-map_metadata", "0", "-movflags", "+faststart" if codec.key != "prores" else "+write_colr"]
     args += [str(dst)]
@@ -203,6 +218,8 @@ def hw_decode_broke(stderr: str) -> bool:
 
 def decode_looks_broken(stderr: str) -> bool:
     text = (stderr or "").lower()
+    if "no decoder found" in text:
+        return False
     return any(hint in text for hint in FFMPEG_DECODE_TROUBLE_HINTS)
 
 

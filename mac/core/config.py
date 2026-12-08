@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 APP_NAME = "BitShift"
-APP_VERSION = "3.12.0"
+APP_VERSION = "3.13.0"
 BUNDLED_TOOLS_SUBDIR = "bin"
 NOTICE_NAMES = ("LICENSE", "COPYING.GPLv2", "THIRD-PARTY.md", "THIRD-PARTY.ru.md")
 BUNDLE_REQUIRED = (
@@ -45,6 +45,7 @@ AUDIO_BITRATE = "256k"
 AUDIO_NOMINAL_BITRATE = 256_000
 AUDIO_DOWNMIX_CHANNELS = "2"
 AUDIO_COPY_MAX_CHANNELS = 2
+UNSUPPORTED_AUDIO_CODECS = frozenset({"apple_apac", "none", "unknown", ""})
 
 ESTIMATE_OVERHEAD_HEVC = 1.05
 ESTIMATE_OVERHEAD_AV1 = 1.10
@@ -57,7 +58,7 @@ CODECS_WITHOUT_HW_DECODE = frozenset({"av1"})
 FFMPEG_STDERR_TAIL_LINES = 400
 FFMPEG_ERROR_MARKS = (
     "error", "unsupported", "invalid", "failed", "not supported",
-    "no space", "denied", "cannot", "could not",
+    "no space", "denied", "cannot", "could not", "no decoder found",
 )
 FFMPEG_NOISE_MARKS = ("Guessed Channel Layout",)
 FFMPEG_HW_DECODE_FAILURE_MARKS = (
@@ -87,8 +88,10 @@ VERIFY_SRC_FRAMES_SHARE = 0.15
 
 JOBS_DEFAULT = 2
 COPY_JOBS_DEFAULT = 1
-VERIFY_JOBS = 3
-VERIFY_JOBS_WHILE_ENCODING = 1
+VERIFY_JOBS = 4
+VERIFY_JOBS_WHILE_ENCODING = 2
+VMAF_VERIFY_JOBS = 2
+VMAF_SUBSAMPLE = 5
 
 STAGING_PREFIX = "конвертер-кэш-"
 STAGING_COPY_CHUNK = 8 * 1024 ** 2
@@ -106,7 +109,7 @@ ETA_TAIL_MINIMUM = 60.0
 
 WINDOW_WIDTH = 1000
 WINDOW_HEIGHT = 800
-WINDOW_MIN_SIZE = (880, 695)
+WINDOW_MIN_SIZE = (680, 560)
 WINDOW_BACKGROUND = "#0A0A0C"
 WINDOW_GLASS = True
 GLASS_MATERIAL = "UnderWindowBackground"
@@ -128,6 +131,9 @@ COMPLETION_SOUND = Path("/System/Library/Sounds/Hero.aiff")
 
 PREFS_PATH = (
     Path.home() / "Library" / "Application Support" / APP_NAME / "settings.json"
+)
+SESSION_PATH = (
+    Path.home() / "Library" / "Application Support" / APP_NAME / "session.json"
 )
 
 LOG_PATH = Path.home() / "Library" / "Logs" / f"{APP_NAME}.log"

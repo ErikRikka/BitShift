@@ -566,14 +566,19 @@ function ProbeVideo([string]$f) {
   return $o
 }
 function AudioInfo([string]$f) {
-  $o = New-Object psobject -Property @{ Codec=''; Chans=0; Rate=0; Bits=0; Bitrate=0 }
-  $j = (& ffprobe -v error -select_streams a:0 -show_entries 'stream=codec_name,channels,sample_rate,bits_per_raw_sample,bit_rate' -print_format json "$f" 2>$null) -join ''
+  $o = New-Object psobject -Property @{ Codec=''; Chans=0; Rate=0; Bits=0; Bitrate=0; StreamIndex=-1 }
+  $j = (& ffprobe -v error -select_streams a -show_entries 'stream=index,codec_name,channels,sample_rate,bits_per_raw_sample,bit_rate:stream_disposition=default' -print_format json "$f" 2>$null) -join ''
   if ($j) {
     try {
       $p = $j | ConvertFrom-Json
       if ($p -and $p.streams -and $p.streams.Count -gt 0) {
-        $s = $p.streams[0]
+        $bad = @('apple_apac', 'none', 'unknown', '')
+        $usable = @($p.streams | Where-Object { $bad -notcontains ([string]$_.codec_name).ToLowerInvariant() })
+        $cands = if ($usable.Count -gt 0) { $usable } else { @($p.streams) }
+        $s = $cands | Where-Object { $_.disposition -and [int]$_.disposition.default -eq 1 } | Select-Object -First 1
+        if (-not $s) { $s = $cands[0] }
         $o.Codec = [string]$s.codec_name
+        if ($null -ne $s.index) { $o.StreamIndex = [int]$s.index }
         if ($s.channels) { $o.Chans = [int]$s.channels }
         if ($s.sample_rate) { $o.Rate = [int]$s.sample_rate }
         if ($s.bits_per_raw_sample -and "$($s.bits_per_raw_sample)" -match '^\d+$') { $o.Bits = [int]$s.bits_per_raw_sample }
@@ -595,12 +600,14 @@ function AudioInfo([string]$f) {
 #     многодорожка падала с «Unsupported channel layout 9.1.6»).
 # $item.AudioForce — аварийный откат, когда исходный звук не лёг в контейнер.
 function AudioArgs($item) {
+  if (-not $item.ACodec) { return '-map 0:v:0 -an ' }
+  $map = if ($null -ne $item.AIndex -and [int]$item.AIndex -ge 0) { "-map 0:v:0 -map 0:$($item.AIndex) " } else { '-map 0:v:0 -map 0:a:0 ' }
   $mode = 'orig'; if ($script:AudioSel -eq 1) { $mode = 'aac' }
   if ($item.AudioForce) { $mode = [string]$item.AudioForce }
-  if ($mode -eq 'orig') { return '-c:a copy ' }
+  if ($mode -eq 'orig') { return ($map + '-c:a copy -disposition:a:0 default ') }
   # уже стерео/моно AAC перекодировать незачем — только потеря качества
-  if ($item.ACodec -eq 'aac' -and [int]$item.AChans -le 2) { return '-c:a copy ' }
-  return '-c:a aac -b:a 256k -ac 2 '
+  if ($item.ACodec -eq 'aac' -and [int]$item.AChans -le 2) { return ($map + '-c:a copy -disposition:a:0 default ') }
+  return ($map + '-c:a aac -b:a 256k -ac 2 -disposition:a:0 default ')
 }
 # из stderr ffmpeg берём именно ОШИБКУ, а не первое попавшееся предупреждение
 # (например «Guessed Channel Layout» — это просто информация, а не сбой)
@@ -608,7 +615,7 @@ function ErrSummary([string]$file) {
   $lines = @()
   try { $lines = @(Get-Content -LiteralPath $file -ErrorAction SilentlyContinue | Where-Object { $_ -and $_.Trim() }) } catch {}
   if ($lines.Count -eq 0) { return (T 'err_none') }
-  $bad = @($lines | Where-Object { $_ -notmatch '(?i)Guessed Channel Layout' -and $_ -match '(?i)(error|unsupported|invalid|failed|not supported|no space|denied|cannot|could not)' })
+  $bad = @($lines | Where-Object { $_ -notmatch '(?i)Guessed Channel Layout' -and $_ -match '(?i)(error|unsupported|invalid|failed|not supported|no space|denied|cannot|could not|no decoder found)' })
   if ($bad.Count -gt 0) { return (($bad | Select-Object -First 2) -join ' | ') }
   return (($lines | Select-Object -Last 2) -join ' | ')
 }
@@ -1438,7 +1445,7 @@ function Estimate-Row($row) {
   if ($target -lt 500000) { $target = 500000 }
   if ($target -ge $p.Bitrate * 0.9) { return $src }   # выигрыш <10% — файл не трогаем
   $ai = AudioInfo $t.Path
-  $it = New-Object psobject -Property @{ ACodec=$ai.Codec; AChans=$ai.Chans; AudioForce='' }
+  $it = New-Object psobject -Property @{ ACodec=$ai.Codec; AChans=$ai.Chans; AIndex=$ai.StreamIndex; AudioForce='' }
   $abr = 0.0
   if ((AudioArgs $it) -like '*copy*') { $abr = [double]$ai.Bitrate } else { if ($ai.Codec) { $abr = 256000.0 } }
   # NVENC стабильно отдаёт больше заданного -b:v (пики VBR) + накладные расходы контейнера.
@@ -1553,7 +1560,7 @@ function Prep-Item($t) {
   $t.Item.Info = ('{0} {1}x{2} {3:0.##}fps {4}' -f $p.Codec, $p.W, $p.H, $p.Fps, $p.PixFmt)
   if (-not $codec.Compress) {
     $ai = AudioInfo $fi.FullName
-    $t.TryHw = $false; $t.Probe = $p; $t.Target = 0; $t.ACodec = $ai.Codec; $t.AChans = $ai.Chans; $t.Size = $fi.Length; $t.Name = $fi.Name
+    $t.TryHw = $false; $t.Probe = $p; $t.Target = 0; $t.ACodec = $ai.Codec; $t.AChans = $ai.Chans; $t.AIndex = $ai.StreamIndex; $t.Size = $fi.Length; $t.Name = $fi.Name
     return $t
   }
   if ($mode.Kind -eq 'cam' -and $p.Codec -eq 'hevc') { $script:Counts.Skip++; Set-ItemStatus $t.Item (T 'skip_hevc') $ClrGray; Log "пропуск (уже HEVC): $($fi.Name)"; return $null }
@@ -1568,7 +1575,7 @@ function Prep-Item($t) {
   $t.TryHw = $true
   if ($p.Codec -eq 'h264' -and $p.PixFmt -ne 'yuv420p' -and $p.PixFmt -ne 'yuvj420p') { $t.TryHw = $false }
   $ai = AudioInfo $fi.FullName
-  $t.Probe = $p; $t.Target = $target; $t.ACodec = $ai.Codec; $t.AChans = $ai.Chans; $t.Size = $fi.Length; $t.Name = $fi.Name
+  $t.Probe = $p; $t.Target = $target; $t.ACodec = $ai.Codec; $t.AChans = $ai.Chans; $t.AIndex = $ai.StreamIndex; $t.Size = $fi.Length; $t.Name = $fi.Name
   return $t
 }
 
@@ -1577,7 +1584,7 @@ function Start-EncodeItem($t) {
   if ($t.Staged) { $src = $t.Staged; $out = Join-Path (Split-Path $t.Staged -Parent) (Split-Path $t.Out -Leaf) }
   $item = New-Object psobject -Property @{
     Src=$src; OrigSrc=$t.Path; StagedSrc=$t.Staged; SrcSize=$t.Size; Name=$t.Name; Out=$out; FinalOut=$t.Out
-    Probe=$t.Probe; Target=$t.Target; ACodec=$t.ACodec; AChans=$t.AChans; Codec=$script:RunCodec
+    Probe=$t.Probe; Target=$t.Target; ACodec=$t.ACodec; AChans=$t.AChans; AIndex=$t.AIndex; Codec=$script:RunCodec
     ProgFile=(Join-Path $script:TMP ([IO.Path]::GetRandomFileName() + '.progress'))
     ErrFile=(Join-Path $script:TMP ([IO.Path]::GetRandomFileName() + '.err'))
     Proc=$null; UsedHw=$true; Item=$t.Item; Pct=0; AudioForce=''

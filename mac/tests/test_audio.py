@@ -8,10 +8,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core.encode import audio_args, error_summary
+from core.encode import audio_args, build_command, decode_looks_broken, error_summary
 from core.modes import AUDIO_AAC, AUDIO_ORIGINAL, CODEC_HEVC, MODES_BY_KEY
 from core.pipeline import Pipeline, Settings, State, scan
-from core.probe import MediaInfo, probe
+from core.probe import MediaInfo, _pick_audio_stream, probe
 
 CHANNELS = 16
 CLIP_SECONDS = 6.0
@@ -183,6 +183,82 @@ def case_error_summary_finds_real_error(_work: Path) -> list[str]:
     tail = error_summary("строка один\nстрока два\nстрока три")
     if "строка три" not in tail:
         problems.append(f"без признаков ошибки взят не хвост: {tail}")
+
+    apac_stderr = (
+        "[aist#0:1/apple_apac @ 0x14c0048f0] Decoding requested, "
+        "but no decoder found for: apple_apac\n"
+        "Error opening output file -. Error opening output files: Invalid argument\n"
+    )
+    apac_summary = error_summary(apac_stderr)
+    if "no decoder found" not in apac_summary:
+        problems.append(f"ошибка apple_apac потеряна: {apac_summary}")
+    if decode_looks_broken(apac_stderr):
+        problems.append("no decoder found ошибочно запускает CPU-ретрай видеодекодера")
+    return problems
+
+
+def case_pick_audio_stream_skips_apac(_work: Path) -> list[str]:
+    problems: list[str] = []
+    video = {"index": 0, "codec_type": "video", "codec_name": "hevc"}
+
+    aac_first = [
+        video,
+        {"index": 1, "codec_type": "audio", "codec_name": "aac", "disposition": {"default": 0}},
+        {"index": 2, "codec_type": "audio", "codec_name": "apple_apac", "disposition": {"default": 1}},
+    ]
+    picked = _pick_audio_stream(aac_first)
+    if not picked or picked["index"] != 1:
+        problems.append(f"при aac+apac выбран не aac: {picked}")
+
+    apac_first = [
+        video,
+        {"index": 1, "codec_type": "audio", "codec_name": "apple_apac", "disposition": {"default": 1}},
+        {"index": 2, "codec_type": "audio", "codec_name": "aac", "disposition": {"default": 0}},
+    ]
+    picked = _pick_audio_stream(apac_first)
+    if not picked or picked["index"] != 2:
+        problems.append(f"при apac+aac выбран не aac: {picked}")
+
+    two_usable = [
+        video,
+        {"index": 1, "codec_type": "audio", "codec_name": "aac", "disposition": {"default": 0}},
+        {"index": 2, "codec_type": "audio", "codec_name": "pcm_s24le", "disposition": {"default": 1}},
+    ]
+    picked = _pick_audio_stream(two_usable)
+    if not picked or picked["index"] != 2:
+        problems.append(f"из двух рабочих дорожек не выбрана default: {picked}")
+
+    only_apac = [
+        video,
+        {"index": 1, "codec_type": "audio", "codec_name": "apple_apac", "disposition": {"default": 1}},
+    ]
+    picked = _pick_audio_stream(only_apac)
+    if not picked or picked["codec_name"] != "apple_apac":
+        problems.append(f"одинокий apac молча отброшен вместо явной ошибки: {picked}")
+    return problems
+
+
+def case_build_command_maps_selected_audio(_work: Path) -> list[str]:
+    problems: list[str] = []
+    info = MediaInfo(
+        path=Path("x.mov"), codec="hevc", width=3840, height=2160, fps=30.0,
+        pix_fmt="yuv420p", audio_codec="aac", audio_channels=2, audio_stream_index=2,
+    )
+    cmd = build_command(info.path, Path("out.mp4"), info, CODEC_HEVC, 20_000_000, audio_mode=AUDIO_AAC, progress=False)
+    pairs = list(zip(cmd, cmd[1:]))
+    if ("-map", "0:v:0") not in pairs or ("-map", "0:2") not in pairs:
+        problems.append(f"нет явного -map 0:v:0 / -map 0:2: {cmd}")
+    if ("-c:a", "copy") not in pairs:
+        problems.append(f"aac-стерео не копируется: {cmd}")
+    if ("-disposition:a:0", "default") not in pairs:
+        problems.append(f"не выставлен default для выбранной аудиодорожки: {cmd}")
+
+    silent = MediaInfo(
+        path=Path("silent.mov"), codec="hevc", width=1920, height=1080, fps=30.0, pix_fmt="yuv420p",
+    )
+    cmd_silent = build_command(silent.path, Path("out.mp4"), silent, CODEC_HEVC, 8_000_000, audio_mode=AUDIO_AAC, progress=False)
+    if "-disposition:a:0" in cmd_silent or "-an" not in cmd_silent:
+        problems.append(f"лишний disposition или нет -an на файле без звука: {cmd_silent}")
     return problems
 
 
@@ -207,6 +283,8 @@ def run_case(name: str, fn) -> bool:
 def main() -> int:
     cases = [
         ("разбор stderr находит настоящую ошибку", case_error_summary_finds_real_error),
+        ("выбор аудиодорожки пропускает apple_apac", case_pick_audio_stream_skips_apac),
+        ("build_command явно мапит выбранное аудио", case_build_command_maps_selected_audio),
         ("логика выбора звука", case_already_aac_stereo_is_copied),
         ("«оригинал» сохраняет все 16 каналов", case_original_keeps_all_channels),
         ("«AAC стерео» сводит 16 каналов в 2", case_aac_downmixes_to_stereo),

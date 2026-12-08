@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import core.encode as encode_module
+import core.verify as verify_module
 from core.encode import hw_decode_broke, run_encode
 from core.modes import CODEC_HEVC
 from core.probe import count_frames, probe
@@ -286,6 +287,36 @@ def case_vmaf_measured_when_asked(work: Path) -> list[str]:
     return problems
 
 
+def case_verify_avoids_count_packets_on_mp4(work: Path) -> list[str]:
+    src = work / "источник.mp4"
+    dst = work / "результат.mp4"
+    make_clip(src, 3.0)
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-i", str(src),
+         "-c:v", "hevc_videotoolbox", "-b:v", "2M", "-tag:v", "hvc1", str(dst)],
+        check=True,
+    )
+
+    real = verify_module.count_frames
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("count_frames (-count_packets) не должен вызываться при наличии nb_frames и декода")
+
+    verify_module.count_frames = forbidden
+    try:
+        report = verify_pair(probe(src), dst, CODEC_HEVC)
+    finally:
+        verify_module.count_frames = real
+
+    problems: list[str] = []
+    if not report.ok:
+        problems.append(f"пара забракована: {report.problems}")
+    for name in ("кодек", "длительность", "кадры", "декод"):
+        if report.checks.get(name) is not True:
+            problems.append(f"проверка «{name}» не прошла: {report.checks}")
+    return problems
+
+
 def main() -> int:
     cases = [
         ("жалобы аппаратного декодера опознаются", case_hw_marks_recognised),
@@ -300,6 +331,7 @@ def main() -> int:
         ("честная пара проходит все четыре проверки", case_good_pair_passes),
         ("vmaf не считается без запроса", case_vmaf_off_by_default),
         ("vmaf считается по запросу", case_vmaf_measured_when_asked),
+        ("mp4/mov проверяется без лишнего count_packets", case_verify_avoids_count_packets_on_mp4),
     ]
     print("Проверка результата (CLAUDE.md §2 и §2.1)\n")
     results = [run_case(name, fn) for name, fn in cases]
