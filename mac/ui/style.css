@@ -371,6 +371,12 @@ body {
 
 .chip--danger.chip--on { color: var(--danger); border-color: rgba(232, 117, 111, 0.35); background: rgba(232, 117, 111, 0.08); }
 
+.chip--active.chip--on {
+  color: var(--text);
+  border-color: var(--active-edge);
+  background: var(--accent-tint);
+}
+
 .files { flex: 1; min-height: 0; overflow-y: auto; padding: 0 12px 6px; }
 
 .row {
@@ -639,6 +645,38 @@ body {
 }
 
 .btn--resume:hover:not(:disabled) { filter: brightness(1.08); background: var(--action); }
+
+.update {
+  margin-top: 12px;
+  padding: 5px 5px 5px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: rgba(127, 178, 238, 0.08);
+  border: 1px solid rgba(127, 178, 238, 0.24);
+  border-radius: 999px;
+}
+
+.update[hidden] { display: none; }
+
+.update--error {
+  background: rgba(232, 117, 111, 0.08);
+  border-color: rgba(232, 117, 111, 0.26);
+}
+
+.update__text {
+  font-family: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.update--error .update__text { color: var(--danger); }
+
+.update__actions { display: flex; gap: 6px; align-items: center; flex: none; }
+
+.update .btn { padding: 4px 12px; font-size: 11.5px; }
 
 .controls { margin-top: 15px; display: flex; gap: 8px; align-items: center; }
 
@@ -927,6 +965,23 @@ body {
 }
 
 .settings__version { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+.settings__update {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings__update .btn { padding: 4px 11px; font-size: 11.5px; }
+
+.settings__update-status {
+  font-size: 11px;
+  color: var(--muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 #settings-close { padding: 4px 11px; font-size: 11.5px; }
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 APP_NAME = "BitShift"
-APP_VERSION = "3.13.1"
+APP_VERSION = "3.14.0"
 BUNDLED_TOOLS_SUBDIR = "bin"
 NOTICE_NAMES = ("LICENSE", "COPYING.GPLv2", "THIRD-PARTY.md", "THIRD-PARTY.ru.md")
 BUNDLE_REQUIRED = (
@@ -41,6 +41,12 @@ DEFAULT_CODEC = "hevc"
 DEFAULT_AUDIO = "aac"
 DEFAULT_RECURSIVE = True
 DEFAULT_FOLLOW_ACTIVE = False
+DEFAULT_AUTO_CHECK_UPDATES = True
+
+UPDATE_REPO = "ErikRikka/BitShift"
+UPDATE_ASSET_NAME = "BitShift-macOS.zip"
+UPDATE_API_URL = f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest"
+UPDATE_CHECK_TIMEOUT = 10
 
 AUDIO_BITRATE = "256k"
 AUDIO_NOMINAL_BITRATE = 256_000

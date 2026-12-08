@@ -81,6 +81,7 @@
         </label>
         <div class="chips">
           <button class="chip chip--on" id="chip-all" data-filter="all">Все</button>
+          <button class="chip chip--active" id="chip-active" data-filter="active" hidden>В работе</button>
           <button class="chip" id="chip-bad" data-filter="bad" hidden>Брак</button>
           <button class="chip" id="chip-skip" data-filter="skip" hidden>Пропущено</button>
         </div>
@@ -115,6 +116,15 @@
           </div>
         </div>
         <div class="summary" id="summary">Готов к работе</div>
+
+        <div class="update" id="update" hidden>
+          <span class="update__text" id="update-text"></span>
+          <div class="update__actions">
+            <button class="btn btn--resume" id="btn-update-install" data-i18n="btn_update_install">Обновить</button>
+            <button class="btn btn--ghost" id="btn-update-open" data-i18n="btn_update_open" hidden>GitHub</button>
+            <button class="btn btn--ghost" id="btn-update-later" data-i18n="btn_update_later">Позже</button>
+          </div>
+        </div>
 
         <div class="resume" id="resume" hidden>
           <span class="resume__text" id="resume-text"></span>
@@ -172,6 +182,12 @@
         <span class="check__text" data-i18n="opt_follow">Следить за текущим файлом</span>
       </label>
 
+      <label class="check">
+        <input type="checkbox" id="opt-auto-update">
+        <span class="check__box"></span>
+        <span class="check__text" data-i18n="opt_auto_update">Проверять обновления при запуске</span>
+      </label>
+
       <label class="check check--danger">
         <input type="checkbox" id="opt-trash">
         <span class="check__box"></span>
@@ -180,6 +196,11 @@
 
       <div class="settings__row" id="history-row" hidden>
         <span class="settings__value" id="history-value"></span>
+      </div>
+
+      <div class="settings__update">
+        <button class="btn" id="btn-check-updates" data-i18n="btn_check_updates">Проверить обновления</button>
+        <span class="settings__update-status" id="update-settings-status"></span>
       </div>
 
       <div class="settings__foot">

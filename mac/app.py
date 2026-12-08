@@ -14,7 +14,7 @@ import webview
 from PyObjCTools import AppHelper
 
 from core.estimate import forecast_bytes, forecast_total
-from core import prefs, session
+from core import prefs, session, updater
 from core.dock import DockProgress
 from core.encode import result_path
 from core.lang import human_size as size_text, normalize as normalize_lang, t as tr
@@ -31,6 +31,7 @@ from core.config import (
     APP_NAME,
     APP_VERSION,
     DEFAULT_AUDIO,
+    DEFAULT_AUTO_CHECK_UPDATES,
     DEFAULT_CODEC,
     DEFAULT_FOLLOW_ACTIVE,
     DEFAULT_LANG,
@@ -46,6 +47,7 @@ from core.config import (
     SESSION_PATH,
     SHUTDOWN_COMMAND,
     SHUTDOWN_DELAY,
+    UPDATE_REPO,
     GLASS_ATTEMPTS,
     GLASS_MATERIAL,
     GLASS_RETRY_DELAY,
@@ -124,6 +126,9 @@ class Api:
         self.history = saved_prefs.get("history") or {"files": 0, "saved_bytes": 0}
         self.measure_quality = False
         self.follow_active = bool(saved_prefs.get("follow_active", DEFAULT_FOLLOW_ACTIVE))
+        self.auto_check_updates = bool(
+            saved_prefs.get("auto_check_updates", DEFAULT_AUTO_CHECK_UPDATES)
+        )
         self.finish_id = 0
 
         self.jobs: list[Job] = []
@@ -151,6 +156,12 @@ class Api:
         self._last_session_sig: tuple | None = None
         self._closing = False
         self.resume_info: dict | None = None
+        self._update_lock = threading.Lock()
+        self._update_status = "idle"
+        self._update_release: updater.ReleaseInfo | None = None
+        self._update_progress = 0.0
+        self._update_error = ""
+        self._update_dismissed = False
         self._try_restore_session()
 
 
@@ -463,6 +474,7 @@ class Api:
             "eject_after": self.eject_after,
             "measure_quality": self.measure_quality,
             "follow_active": self.follow_active,
+            "auto_check_updates": self.auto_check_updates,
             "history_text": self._history_text(),
             "trash": self.trash,
             "trash_available": trash_available(),
@@ -485,6 +497,7 @@ class Api:
             "summary": summary,
             "trashable": len(self._trashable()),
             "resume": self.resume_info,
+            "update": self._update_payload(),
         }
 
 
@@ -538,6 +551,135 @@ class Api:
     def set_follow_active(self, value: bool) -> dict:
         self.follow_active = bool(value)
         prefs.remember(follow_active=self.follow_active)
+        return self.get_state()
+
+    def set_auto_check_updates(self, value: bool) -> dict:
+        self.auto_check_updates = bool(value)
+        prefs.remember(auto_check_updates=self.auto_check_updates)
+        return self.get_state()
+
+    def _update_payload(self) -> dict:
+        can_install, reason = updater.can_self_update()
+        return {
+            "status": self._update_status,
+            "version": self._update_release.version if self._update_release else "",
+            "url": self._update_release.html_url if self._update_release else "",
+            "progress": self._update_progress,
+            "error": self._update_error,
+            "dismissed": self._update_dismissed,
+            "can_install": can_install,
+            "cannot_reason": reason,
+        }
+
+    def check_updates(self, *, silent: bool = False) -> dict:
+        with self._update_lock:
+            if self._update_status in ("checking", "downloading", "installing"):
+                return self.get_state()
+            self._update_status = "checking"
+            self._update_error = ""
+            if not silent:
+                self._update_dismissed = False
+
+        if not silent:
+            self._push()
+
+        def run() -> None:
+            try:
+                rel = updater.fetch_latest()
+                with self._update_lock:
+                    if rel is not None:
+                        self._update_release = rel
+                        self._update_status = "available"
+                        self._update_dismissed = False
+                    else:
+                        self._update_release = None
+                        self._update_status = "idle" if silent else "up_to_date"
+            except Exception as exc:
+                with self._update_lock:
+                    if silent:
+                        self._update_status = "idle"
+                    else:
+                        self._update_status = "error"
+                        self._update_error = str(exc)
+            self._push()
+
+        threading.Thread(target=run, daemon=True).start()
+        return self.get_state()
+
+    def dismiss_update(self) -> dict:
+        with self._update_lock:
+            self._update_dismissed = True
+            if self._update_status == "error":
+                self._update_status = "idle"
+                self._update_error = ""
+        return self.get_state()
+
+    def open_release_page(self) -> dict:
+        url = (
+            self._update_release.html_url
+            if self._update_release and self._update_release.html_url
+            else f"https://github.com/{UPDATE_REPO}/releases/latest"
+        )
+        try:
+            subprocess.Popen(["open", url])
+        except OSError:
+            pass
+        return self.get_state()
+
+    def install_update(self) -> dict:
+        if self.running:
+            return self.get_state()
+        with self._update_lock:
+            release = self._update_release
+            if release is None or self._update_status in ("downloading", "installing"):
+                return self.get_state()
+            can_install, reason = updater.can_self_update()
+            if not can_install:
+                if reason == "source":
+                    self.open_release_page()
+                else:
+                    self._update_status = "error"
+                    self._update_error = reason
+                return self.get_state()
+            bundle = updater.current_bundle_path()
+            assert bundle is not None
+            self._update_status = "downloading"
+            self._update_progress = 0.0
+            self._update_error = ""
+            self._update_dismissed = False
+
+        self._push()
+
+        def run() -> None:
+            last_push = 0.0
+
+            def on_progress(frac: float) -> None:
+                nonlocal last_push
+                self._update_progress = frac
+                now = time.monotonic()
+                if now - last_push >= 0.25 or frac >= 1.0:
+                    last_push = now
+                    self._push()
+
+            try:
+                new_app, tmp_dir = updater.download_and_extract(
+                    release, on_progress=on_progress
+                )
+                with self._update_lock:
+                    self._update_status = "installing"
+                    self._update_progress = 1.0
+                self._push()
+                updater.spawn_replace_and_relaunch(bundle, new_app, tmp_dir)
+                AppHelper.callAfter(
+                    lambda: AppKit.NSApplication.sharedApplication().terminate_(None)
+                )
+            except Exception as exc:
+                with self._update_lock:
+                    self._update_status = "error"
+                    self._update_error = str(exc)
+                self._push()
+
+        threading.Thread(target=run, daemon=True).start()
         return self.get_state()
 
     def set_lang(self, key: str) -> dict:
@@ -1158,6 +1300,14 @@ def remove_native_drag(api: Api) -> None:
         pass
 
 
+def schedule_update_check(api: Api) -> None:
+    if not api.auto_check_updates:
+        return
+    timer = threading.Timer(2.0, lambda: api.check_updates(silent=True))
+    timer.daemon = True
+    timer.start()
+
+
 def main() -> int:
     api = Api()
     api._start_caffeinate()
@@ -1181,6 +1331,7 @@ def main() -> int:
     window.events.shown += apply_dock_identity
     window.events.shown += lambda: setup_drag_drop(window, api)
     window.events.shown += lambda: install_native_drag(window, api)
+    window.events.shown += lambda: schedule_update_check(api)
     window.events.closing += api.on_closing
     apply_dark_appearance()
     webview.start(apply_native_titlebar, window)

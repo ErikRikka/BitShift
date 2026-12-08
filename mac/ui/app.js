@@ -13,12 +13,14 @@ const UI = {
   opt_recursive: { ru: 'Подпапки', en: 'Subfolders' },
   toolbar_select_all: { ru: 'выбрать все видимые', en: 'select all visible' },
   filter_all: { ru: 'Все', en: 'All' },
+  filter_active: { ru: 'В работе', en: 'Active' },
   filter_bad: { ru: 'Брак', en: 'Rejected' },
   filter_skip: { ru: 'Пропущено', en: 'Skipped' },
   opt_shutdown: { ru: 'Выключить мак после конвертации', en: 'Shut down the Mac when finished' },
   opt_eject: { ru: 'Извлечь диск(и) после конвертации', en: 'Eject the volume(s) when finished' },
   opt_vmaf: { ru: 'Проверять качество (VMAF) — медленнее', en: 'Check quality (VMAF) — slower' },
   opt_follow: { ru: 'Следить за текущим файлом', en: 'Follow active file' },
+  opt_auto_update: { ru: 'Проверять обновления при запуске', en: 'Check for updates on launch' },
   opt_trash: { ru: 'Удалять исходники в Корзину после проверки', en: 'Move originals to Trash after verifying' },
   btn_browse: { ru: 'Обзор…', en: 'Browse…' },
   btn_refresh: { ru: 'Обновить', en: 'Refresh' },
@@ -37,6 +39,24 @@ const UI = {
   btn_got_it: { ru: 'Понятно', en: 'Got it' },
   btn_resume_session: { ru: 'Продолжить', en: 'Resume' },
   btn_dismiss_session: { ru: 'Сбросить', en: 'Dismiss' },
+  btn_check_updates: { ru: 'Проверить обновления', en: 'Check for updates' },
+  btn_update_install: { ru: 'Обновить', en: 'Update' },
+  btn_update_open: { ru: 'GitHub', en: 'GitHub' },
+  btn_update_later: { ru: 'Позже', en: 'Later' },
+  update_checking: { ru: 'Проверяю…', en: 'Checking…' },
+  update_up_to_date: { ru: 'Установлена последняя версия', en: 'Up to date' },
+  update_available: { ru: 'Доступна BitShift {version}', en: 'BitShift {version} is available' },
+  update_downloading: { ru: 'Скачиваю обновление: {percent}%', en: 'Downloading update: {percent}%' },
+  update_installing: { ru: 'Устанавливаю и перезапускаю…', en: 'Installing and relaunching…' },
+  update_failed: { ru: 'Обновление не удалось: {error}', en: 'Update failed: {error}' },
+  update_readonly: {
+    ru: 'Нет прав на перезапись папки с приложением (переместите в /Applications)',
+    en: 'App folder is read-only (move BitShift to /Applications)',
+  },
+  update_translocated: {
+    ru: 'Запущено из карантина (переместите в /Applications)',
+    en: 'Running translocated (move BitShift to /Applications)',
+  },
   resume_both: {
     ru: 'Прошлая сессия прервана: осталось сжать {encode}, проверить {verify}',
     en: 'Previous session interrupted: {encode} left to encode, {verify} to verify',
@@ -176,8 +196,10 @@ function renderChoiceList(host, items, currentKey, onPick) {
 }
 
 let activeFilter = 'all';
+const ACTIVE_STATES = new Set(['encoding', 'verifying', 'copying', 'moving']);
 
 function matchesFilter(file, filter) {
+  if (filter === 'active') return ACTIVE_STATES.has(file.state_key);
   if (filter === 'bad') return file.state_key === 'failed';
   if (filter === 'skip') return file.state_key === 'skipped';
   return true;
@@ -190,12 +212,15 @@ function renderToolbar(files) {
   if (!files.length) return;
 
   const running = state && state.running;
-  const counts = { all: files.length, bad: 0, skip: 0 };
+  const counts = { all: files.length, active: 0, bad: 0, skip: 0 };
   for (const f of files) {
+    if (ACTIVE_STATES.has(f.state_key)) counts.active += 1;
     if (f.state_key === 'failed') counts.bad += 1;
     if (f.state_key === 'skipped') counts.skip += 1;
   }
   $('chip-all').textContent = `${ui('filter_all')} · ${counts.all}`;
+  $('chip-active').textContent = `${ui('filter_active')} · ${counts.active}`;
+  $('chip-active').hidden = counts.active === 0;
   $('chip-bad').textContent = `${ui('filter_bad')} · ${counts.bad}`;
   $('chip-bad').hidden = counts.bad === 0;
   $('chip-skip').textContent = `${ui('filter_skip')} · ${counts.skip}`;
@@ -205,9 +230,9 @@ function renderToolbar(files) {
   }
   if (activeFilter !== 'all' && counts[activeFilter] === 0) {
     activeFilter = 'all';
-    $('chip-all').classList.add('chip--on');
-    $('chip-bad').classList.remove('chip--on');
-    $('chip-skip').classList.remove('chip--on');
+    for (const btn of bar.querySelectorAll('.chip')) {
+      btn.classList.toggle('chip--on', btn.dataset.filter === 'all');
+    }
   }
 
   const visible = files.filter((f) => matchesFilter(f, activeFilter) && !f.skipped);
@@ -366,6 +391,7 @@ function render() {
   $('opt-eject').checked = state.eject_after;
   $('opt-vmaf').checked = state.measure_quality;
   $('opt-follow').checked = Boolean(state.follow_active);
+  $('opt-auto-update').checked = Boolean(state.auto_check_updates);
   $('opt-trash').checked = state.trash;
 
   $('history-row').hidden = !state.history_text;
@@ -377,8 +403,10 @@ function render() {
   $('opt-eject').disabled = state.running;
   $('opt-vmaf').disabled = state.running;
   $('opt-follow').disabled = false;
+  $('opt-auto-update').disabled = false;
   $('opt-trash').disabled = state.running || !state.trash_available;
 
+  renderUpdate();
   renderResume();
   renderShutdown();
 
@@ -456,6 +484,72 @@ function clockText(seconds) {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
   return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function updateErrorText(err) {
+  if (err === 'readonly') return ui('update_readonly');
+  if (err === 'translocated') return ui('update_translocated');
+  return ui('update_failed', { error: err || '' });
+}
+
+function renderUpdate() {
+  const u = state.update || {};
+  const status = u.status || 'idle';
+  const busy = status === 'checking' || status === 'downloading' || status === 'installing';
+
+  $('btn-check-updates').disabled = busy;
+  let statusLine = '';
+  if (status === 'checking') statusLine = ui('update_checking');
+  else if (status === 'up_to_date') statusLine = ui('update_up_to_date');
+  else if (status === 'available') statusLine = ui('update_available', { version: u.version });
+  else if (status === 'downloading') statusLine = ui('update_downloading', { percent: Math.round((u.progress || 0) * 100) });
+  else if (status === 'installing') statusLine = ui('update_installing');
+  else if (status === 'error') statusLine = updateErrorText(u.error);
+  $('update-settings-status').textContent = statusLine;
+
+  const box = $('update');
+  const show = (
+    (status === 'available' && !u.dismissed)
+    || status === 'downloading'
+    || status === 'installing'
+    || (status === 'error' && !u.dismissed)
+  );
+  if (!show) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  box.classList.toggle('update--error', status === 'error');
+
+  const installBtn = $('btn-update-install');
+  const openBtn = $('btn-update-open');
+  const laterBtn = $('btn-update-later');
+
+  if (status === 'available') {
+    $('update-text').textContent = ui('update_available', { version: u.version });
+    const sourceRun = !u.can_install && u.cannot_reason === 'source';
+    installBtn.hidden = sourceRun;
+    installBtn.disabled = Boolean(state.running);
+    openBtn.hidden = !sourceRun;
+    laterBtn.hidden = false;
+  } else if (status === 'downloading') {
+    $('update-text').textContent = ui('update_downloading', { percent: Math.round((u.progress || 0) * 100) });
+    installBtn.hidden = false;
+    installBtn.disabled = true;
+    openBtn.hidden = true;
+    laterBtn.hidden = true;
+  } else if (status === 'installing') {
+    $('update-text').textContent = ui('update_installing');
+    installBtn.hidden = false;
+    installBtn.disabled = true;
+    openBtn.hidden = true;
+    laterBtn.hidden = true;
+  } else {
+    $('update-text').textContent = updateErrorText(u.error);
+    installBtn.hidden = true;
+    openBtn.hidden = !u.url;
+    laterBtn.hidden = false;
+  }
 }
 
 function renderResume() {
@@ -600,6 +694,26 @@ $('opt-vmaf').addEventListener('change', (e) => {
 
 $('opt-follow').addEventListener('change', (e) => {
   window.pywebview.api.set_follow_active(e.target.checked).then(applyFromApi);
+});
+
+$('opt-auto-update').addEventListener('change', (e) => {
+  window.pywebview.api.set_auto_check_updates(e.target.checked).then(applyFromApi);
+});
+
+$('btn-check-updates').addEventListener('click', () => {
+  window.pywebview.api.check_updates().then(applyFromApi);
+});
+
+$('btn-update-install').addEventListener('click', () => {
+  window.pywebview.api.install_update().then(applyFromApi);
+});
+
+$('btn-update-open').addEventListener('click', () => {
+  window.pywebview.api.open_release_page().then(applyFromApi);
+});
+
+$('btn-update-later').addEventListener('click', () => {
+  window.pywebview.api.dismiss_update().then(applyFromApi);
 });
 
 $('btn-cancel-shutdown').addEventListener('click', () => {
