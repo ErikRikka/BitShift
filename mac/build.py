@@ -20,13 +20,13 @@ TOOLS = BUILD / BUNDLED_TOOLS_SUBDIR
 DIST = ROOT / "dist"
 
 TOOL_SOURCES = {
-    "ffmpeg": "https://www.osxexperts.net/ffmpeg9arm.zip",
-    "ffprobe": "https://www.osxexperts.net/ffprobe9arm.zip",
+    "ffmpeg": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffmpeg.zip",
+    "ffprobe": "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1/ffprobe.zip",
 }
 
 TOOL_HASHES = {
-    "ffmpeg": "591260c945d0eef150e3bf82b0ef988bd36a9cecc18ff05d6679617159f0a95e",
-    "ffprobe": "e11c17e8200b3ee4c4c186d245e2b4053f01d56957336c1817fca0b997469106",
+    "ffmpeg": "bc18dd239c4e699e080f0d92d3707004a160da54e12f8d4946e4145080143d40",
+    "ffprobe": "9f0f5582b5d59c26279309b71fa8d7e2cec23910a2dfb0212e6724f2e18a521d",
 }
 
 REQUIRED_ENCODERS = tuple(sorted({codec.encoder for codec in CODECS.values()}))
@@ -49,7 +49,9 @@ def fetch_tools() -> None:
         else:
             say(f"  {name}: качаю…")
         archive = BUILD / f"{name}.zip"
-        urllib.request.urlretrieve(url, archive)
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req) as resp, archive.open("wb") as dst:
+            shutil.copyfileobj(resp, dst)
         with zipfile.ZipFile(archive) as zf:
             for member in zf.namelist():
                 if Path(member).name == name:

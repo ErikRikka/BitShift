@@ -11,24 +11,25 @@ that ships inside the downloads, and under what terms.
 
 The macOS app is self-contained, so the archive carries third-party binaries with it.
 
-### FFmpeg — **GPL v2 or later**
+### FFmpeg — **GPL v3 or later**
 
-`ffmpeg` and `ffprobe` **9.0** are bundled inside `BitShift.app/Contents/Resources/bin/`.
+`ffmpeg` and `ffprobe` **9.1** are bundled inside `BitShift.app/Contents/Resources/bin/`.
 
-The binaries come from the arm64 builds published at
-[osxexperts.net](https://www.osxexperts.net/) and are configured with `--enable-gpl`
-together with `libx264`, `libx265` and `libvidstab`. **A build with those options is
-covered by the GNU General Public License, version 2 or later** — not the LGPL that a
-default FFmpeg build carries.
+The binaries come from the arm64 static builds published at
+[ffmpeg.martin-riedl.de](https://ffmpeg.martin-riedl.de/) and are configured with
+`--enable-gpl --enable-version3` together with `libx264`, `libx265`, and `libsvtav1`.
+**A build with those options is covered by the GNU General Public License, version 3
+or later** — not the LGPL that a default FFmpeg build carries.
 
 - License text: [COPYING.GPLv2](COPYING.GPLv2) — a copy also ships inside the app,
   next to this file, at `BitShift.app/Contents/Resources/`
 - FFmpeg's own licensing notes: <https://ffmpeg.org/legal.html>
-- Upstream source for FFmpeg 9.0: <https://ffmpeg.org/releases/ffmpeg-9.0.tar.xz>
-  (also <https://github.com/FFmpeg/FFmpeg/tree/n9.0>)
+- Upstream source for FFmpeg 9.1: <https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz>
+  (also <https://github.com/FFmpeg/FFmpeg/tree/n9.1>)
 
-The binaries are not built here — they are the published arm64 builds from osxexperts.net,
-statically linked against x264, x265, libaom and SVT-AV1. The upstream tarball above is
+The binaries are not built here — they are the published arm64 builds from
+ffmpeg.martin-riedl.de, statically linked against x264, x265, libaom, libdav1d,
+libvmaf, and SVT-AV1. The upstream tarball above is
 FFmpeg's own source, not that packager's exact build tree; if you need the precise
 corresponding source for those binaries, ask their author. BitShift neither patches nor
 recompiles them.
@@ -50,7 +51,7 @@ than off `requirements.txt`, because py2app pulls in transitive dependencies too
 
 | Component | Version | License |
 |---|---|---|
-| CPython | 3.14.7 | Python Software Foundation License |
+| CPython | 3.14.10 | Python Software Foundation License |
 | pywebview | 6.2.1 | BSD 3-Clause |
 | bottle | 0.13.4 | MIT |
 | proxy_tools | 0.1.0 | MIT |

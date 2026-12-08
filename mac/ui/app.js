@@ -358,6 +358,12 @@ function render() {
   renderChoiceList($('modes'), state.modes, state.mode, (key) => {
     window.pywebview.api.set_mode(key).then(applyFromApi);
   });
+  const activeMode = (state.modes || []).find((m) => m.key === state.mode);
+  const modeDesc = $('mode-desc');
+  if (modeDesc) {
+    modeDesc.textContent = (activeMode && activeMode.desc) || '';
+    modeDesc.hidden = !modeDesc.textContent;
+  }
   renderChoiceList($('codecs'), state.codecs, state.codec, (key) => {
     window.pywebview.api.set_codec(key).then(applyFromApi);
   });

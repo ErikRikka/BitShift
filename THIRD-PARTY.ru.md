@@ -11,24 +11,24 @@
 
 Мак-приложение самодостаточное, поэтому несёт чужие бинарники внутри архива.
 
-### FFmpeg — **GPL v2 или новее**
+### FFmpeg — **GPL v3 или новее**
 
-`ffmpeg` и `ffprobe` версии **9.0** лежат внутри
+`ffmpeg` и `ffprobe` версии **9.1** лежат внутри
 `BitShift.app/Contents/Resources/bin/`.
 
-Бинарники взяты из arm64-сборок с [osxexperts.net](https://www.osxexperts.net/)
-и собраны с ключом `--enable-gpl` вместе с `libx264`, `libx265` и `libvidstab`.
-**Сборка с такими опциями подпадает под GNU General Public License версии 2 или новее** —
+Бинарники взяты из статических arm64-сборок с [ffmpeg.martin-riedl.de](https://ffmpeg.martin-riedl.de/)
+и собраны с ключами `--enable-gpl --enable-version3` вместе с `libx264`, `libx265` и `libsvtav1`.
+**Сборка с такими опциями подпадает под GNU General Public License версии 3 или новее** —
 а не под LGPL, под которой идёт сборка FFmpeg по умолчанию.
 
 - Текст лицензии: [COPYING.GPLv2](COPYING.GPLv2) — копия едет и внутри приложения,
   рядом с этим файлом, в `BitShift.app/Contents/Resources/`
 - Что об этом пишет сам проект: <https://ffmpeg.org/legal.html>
-- Исходники FFmpeg 9.0 у апстрима: <https://ffmpeg.org/releases/ffmpeg-9.0.tar.xz>
-  (либо <https://github.com/FFmpeg/FFmpeg/tree/n9.0>)
+- Исходники FFmpeg 9.1 у апстрима: <https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz>
+  (либо <https://github.com/FFmpeg/FFmpeg/tree/n9.1>)
 
-Бинарники собраны не здесь — это опубликованные arm64-сборки с osxexperts.net, статически
-слинкованные с x264, x265, libaom и SVT-AV1. Тарбол выше — исходники самого FFmpeg, а не
+Бинарники собраны не здесь — это опубликованные arm64-сборки с ffmpeg.martin-riedl.de, статически
+слинкованные с x264, x265, libaom, libdav1d, libvmaf и SVT-AV1. Тарбол выше — исходники самого FFmpeg, а не
 дерево сборки того упаковщика; если нужны в точности соответствующие исходники этих
 бинарников, спрашивать надо у него. BitShift их не патчит и не пересобирает.
 
@@ -49,7 +49,7 @@
 
 | Компонент | Версия | Лицензия |
 |---|---|---|
-| CPython | 3.14.7 | Python Software Foundation License |
+| CPython | 3.14.10 | Python Software Foundation License |
 | pywebview | 6.2.1 | BSD 3-Clause |
 | bottle | 0.13.4 | MIT |
 | proxy_tools | 0.1.0 | MIT |

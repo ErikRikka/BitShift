@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import core.pipeline as pipeline_module
-from core.modes import CODEC_HEVC, MODES_BY_KEY
+from core.modes import CODEC_AV1, CODEC_HEVC, MODES_BY_KEY
 from core.pipeline import Pipeline, Settings, State, scan
 from core.trash import TrashResult, TrashUnavailable
 from core.trash import move_to_trash as real_move_to_trash
@@ -109,7 +109,7 @@ def case_trash_off_by_default(work: Path) -> list[str]:
     src = work / "C0002.MP4"
     make_clip(src)
 
-    settings = make_settings(work)
+    settings = make_settings(work, codec=CODEC_AV1)
     problems: list[str] = []
     if settings.trash_originals:
         problems.append("trash_originals по умолчанию включён — так нельзя")
@@ -131,7 +131,7 @@ def case_original_never_overwritten(work: Path) -> list[str]:
     make_clip(src)
     before = src.read_bytes()
 
-    settings = make_settings(work)
+    settings = make_settings(work, codec=CODEC_AV1)
     todo, _ = scan(settings)
     done = Pipeline(settings, todo).run()
 
@@ -154,7 +154,7 @@ def case_rerun_is_safe(work: Path) -> list[str]:
     src = work / "C0004.MP4"
     make_clip(src)
 
-    settings = make_settings(work)
+    settings = make_settings(work, codec=CODEC_AV1)
     todo, _ = scan(settings)
     Pipeline(settings, todo).run()
 
@@ -182,7 +182,7 @@ def case_one_name_two_extensions(work: Path) -> list[str]:
     make_clip(mp4, duration=CLIP_SECONDS)
     make_clip(mov, duration=CLIP_SECONDS * 2)
 
-    settings = make_settings(work)
+    settings = make_settings(work, codec=CODEC_AV1)
     todo, skipped = scan(settings)
 
     problems: list[str] = []

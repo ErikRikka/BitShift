@@ -69,6 +69,21 @@ STRINGS: dict[str, dict[str, str]] = {
     "mode_slog": {"ru": "Съёмка с камеры", "en": "Camera footage"},
     "mode_arc": {"ru": "Обычное видео", "en": "Regular video"},
     "mode_hint": {"ru": "Берёт файлы: {exts}", "en": "Takes files: {exts}"},
+    "mode_old_note": {"ru": "avi, wmv, mts", "en": "avi, wmv, mts"},
+    "mode_slog_note": {"ru": "лог и цвет", "en": "log & color"},
+    "mode_arc_note": {"ru": "сжатие", "en": "compress"},
+    "mode_old_desc": {
+        "ru": "Для старых форматов (.avi, .wmv, .mts) — переводит в свежий понятный кодек, чтобы файлы нормально открывались и весили меньше.",
+        "en": "For legacy formats (.avi, .wmv, .mts) — converts to a modern codec so files play reliably and take less space.",
+    },
+    "mode_slog_desc": {
+        "ru": "Приоритет на качестве, логе и цвете для покраски: выше битрейт, 10-бит 4:2:2, сохраняет Apple Log 2, цветовой профиль и метаданные (.mov → .mov).",
+        "en": "Prioritizes quality, log and color for grading: higher bitrate, 10-bit 4:2:2, preserves Apple Log 2, color profile and camera metadata (.mov → .mov).",
+    },
+    "mode_arc_desc": {
+        "ru": "Для обычных видео (.mp4, .mov) — аккуратно поджимает без заметной потери качества, чтобы освободить место. Компактные файлы пропускает.",
+        "en": "For regular videos (.mp4, .mov) — shrinks file size without visible quality loss to save space. Already compact files are skipped.",
+    },
 
     "codec_av1": {"ru": "AV1", "en": "AV1"},
     "codec_hevc": {"ru": "HEVC", "en": "HEVC"},

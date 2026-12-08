@@ -276,6 +276,17 @@ body {
 
 .item--off { opacity: 0.35; pointer-events: none; }
 
+.group__desc {
+  margin: 7px 6px 2px;
+  padding: 6px 8px;
+  border-left: 2px solid var(--hairline);
+  font-size: 11px;
+  line-height: 1.42;
+  color: var(--muted);
+}
+
+.group__desc[hidden] { display: none; }
+
 .volume { padding: 10px 18px 3px; border-top: 1px solid var(--hairline); }
 
 .volume__row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; }

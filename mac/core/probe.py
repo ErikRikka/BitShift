@@ -31,6 +31,7 @@ class MediaInfo:
     height: int = 0
     fps: float = 0.0
     pix_fmt: str = ""
+    color_range: str = ""
     color_primaries: str = ""
     color_trc: str = ""
     colorspace: str = ""
@@ -58,6 +59,8 @@ class MediaInfo:
 
     def color_args(self) -> list[str]:
         args: list[str] = []
+        if self.color_range not in EMPTY_COLOR_VALUES:
+            args += ["-color_range", self.color_range]
         if self.color_primaries not in EMPTY_COLOR_VALUES:
             args += ["-color_primaries", self.color_primaries]
         if self.color_trc not in EMPTY_COLOR_VALUES:
@@ -180,6 +183,7 @@ def _probe_now(path: Path) -> MediaInfo:
     info.width = _to_int(video.get("width"))
     info.height = _to_int(video.get("height"))
     info.pix_fmt = str(video.get("pix_fmt") or "")
+    info.color_range = str(video.get("color_range") or "")
     info.color_primaries = str(video.get("color_primaries") or "")
     info.color_trc = str(video.get("color_transfer") or "")
     info.colorspace = str(video.get("color_space") or "")

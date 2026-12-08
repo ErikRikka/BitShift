@@ -25,6 +25,7 @@ from .config import (
 from .tools import tool_path
 from .modes import AUDIO_ORIGINAL, Codec
 from .probe import MediaInfo, ProbeError, probe
+from .qt_meta import carry_qt_atoms
 
 
 def hw_decode_possible(codec_name: str) -> bool:
@@ -90,7 +91,10 @@ def run_with_progress(
 
 
 def result_path(src: Path, codec: Codec) -> Path:
-    ext = ".mov" if codec.key == "prores" else ".mp4"
+    keep_mov = codec.key == "prores" or (
+        codec.key == "hevc" and src.suffix.lower() == ".mov"
+    )
+    ext = ".mov" if keep_mov else ".mp4"
     return src.with_name(f"{src.stem}{RESULT_SUFFIX}{ext}")
 
 
@@ -188,11 +192,12 @@ def build_command(
     if info.audio_codec:
         args += ["-disposition:a:0", "default"]
 
-    movflags = (
-        "+faststart+use_metadata_tags"
-        if codec.key != "prores"
-        else "+write_colr+use_metadata_tags"
-    )
+    if codec.key == "prores":
+        movflags = "+write_colr+use_metadata_tags"
+    elif dst.suffix.lower() == ".mov":
+        movflags = "+faststart+write_colr+use_metadata_tags"
+    else:
+        movflags = "+faststart+use_metadata_tags"
     args += [
         "-map_metadata", "0",
         "-metadata", "major_brand=",
@@ -314,6 +319,10 @@ def run_encode(
                     should_stop=should_stop, on_retry=on_retry,
                     hw_decode=hw_decode, quality=None,
                 )
+            try:
+                carry_qt_atoms(src, dst)
+            except OSError:
+                pass
             if on_progress:
                 on_progress(1.0)
             return last

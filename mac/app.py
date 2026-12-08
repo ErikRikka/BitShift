@@ -432,10 +432,16 @@ class Api:
         return {
             "hardware": hardware_name(CODECS[self.codec], self.lang),
             "modes": [
-                {"key": m.key,
-                 "name": self._t(f"mode_{m.key}") or m.name,
-                 "hint": self._t("mode_hint",
-                                 exts=", ".join(e.lstrip(".") for e in m.exts))}
+                {
+                    "key": m.key,
+                    "name": self._t(f"mode_{m.key}") or m.name,
+                    "note": self._t(f"mode_{m.key}_note") or "",
+                    "desc": self._t(f"mode_{m.key}_desc") or "",
+                    "hint": self._t(f"mode_{m.key}_desc") or self._t(
+                        "mode_hint",
+                        exts=", ".join(e.lstrip(".") for e in m.exts),
+                    ),
+                }
                 for m in MODES
             ],
             "codecs": [
