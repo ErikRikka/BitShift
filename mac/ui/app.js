@@ -196,10 +196,9 @@ function renderChoiceList(host, items, currentKey, onPick) {
 }
 
 let activeFilter = 'all';
-const ACTIVE_STATES = new Set(['encoding', 'verifying', 'copying', 'moving']);
 
 function matchesFilter(file, filter) {
-  if (filter === 'active') return ACTIVE_STATES.has(file.state_key);
+  if (filter === 'active') return file.state_key !== 'skipped';
   if (filter === 'bad') return file.state_key === 'failed';
   if (filter === 'skip') return file.state_key === 'skipped';
   return true;
@@ -214,7 +213,7 @@ function renderToolbar(files) {
   const running = state && state.running;
   const counts = { all: files.length, active: 0, bad: 0, skip: 0 };
   for (const f of files) {
-    if (ACTIVE_STATES.has(f.state_key)) counts.active += 1;
+    if (f.state_key !== 'skipped') counts.active += 1;
     if (f.state_key === 'failed') counts.bad += 1;
     if (f.state_key === 'skipped') counts.skip += 1;
   }
