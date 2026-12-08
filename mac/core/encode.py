@@ -188,7 +188,18 @@ def build_command(
     if info.audio_codec:
         args += ["-disposition:a:0", "default"]
 
-    args += ["-map_metadata", "0", "-movflags", "+faststart" if codec.key != "prores" else "+write_colr"]
+    movflags = (
+        "+faststart+use_metadata_tags"
+        if codec.key != "prores"
+        else "+write_colr+use_metadata_tags"
+    )
+    args += [
+        "-map_metadata", "0",
+        "-metadata", "major_brand=",
+        "-metadata", "minor_version=",
+        "-metadata", "compatible_brands=",
+        "-movflags", movflags,
+    ]
     args += [str(dst)]
     return args
 
@@ -196,6 +207,19 @@ def build_command(
 def carry_timestamps(src: Path, dst: Path) -> None:
     st = src.stat()
     os.utime(dst, (st.st_atime, st.st_mtime))
+    try:
+        from Foundation import NSDate, NSFileCreationDate, NSFileManager, NSFileModificationDate
+        attrs: dict = {
+            NSFileModificationDate: NSDate.dateWithTimeIntervalSince1970_(st.st_mtime),
+        }
+        birth = getattr(st, "st_birthtime", 0.0)
+        if birth and birth > 0:
+            attrs[NSFileCreationDate] = NSDate.dateWithTimeIntervalSince1970_(birth)
+        NSFileManager.defaultManager().setAttributes_ofItemAtPath_error_(
+            attrs, str(dst), None
+        )
+    except Exception:
+        pass
 
 
 @dataclass

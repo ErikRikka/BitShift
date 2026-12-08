@@ -1602,7 +1602,7 @@ function StartEncode($item, [bool]$useHw) {
     $v = $pair[1]; if ($v -and $v -ne 'unknown' -and $v -ne 'N/A') { $color += ($pair[0] + ' ' + $v + ' ') }
   }
   if (-not $c.Gpu) {
-    $a = "-y -nostdin -i $(Q $item.Src) -map_metadata 0 -c:v dnxhd -profile:v $($c.Profile) -pix_fmt yuv422p10le $color$(AudioArgs $item)-progress $(Q $item.ProgFile) -v warning $(Q $item.Out)"
+    $a = "-y -nostdin -i $(Q $item.Src) -map_metadata 0 -metadata major_brand= -metadata minor_version= -metadata compatible_brands= -movflags +use_metadata_tags -c:v dnxhd -profile:v $($c.Profile) -pix_fmt yuv422p10le $color$(AudioArgs $item)-progress $(Q $item.ProgFile) -v warning $(Q $item.Out)"
     $item.Proc = Start-Process -FilePath 'ffmpeg' -ArgumentList $a -WindowStyle Hidden -PassThru -RedirectStandardError $item.ErrFile
     $null = $item.Proc.Handle; $item.UsedHw = $false; return
   }
@@ -1615,7 +1615,7 @@ function StartEncode($item, [bool]$useHw) {
   if ($i.PixFmt -like '*10*') { if ($c.Key -eq 'hevc') { $extra += '-profile:v main10 -pix_fmt p010le ' } else { $extra += '-pix_fmt p010le ' } }
   $tag = ''; if ($c.Tag) { $tag = "-tag:v $($c.Tag) " }
   $audio = AudioArgs $item
-  $a = "-y -nostdin $hw-i $(Q $item.Src) -map_metadata 0 -c:v $($c.Enc) -preset $PRESET -b:v $($item.Target) $tag$extra$color$audio-progress $(Q $item.ProgFile) -v warning $(Q $item.Out)"
+  $a = "-y -nostdin $hw-i $(Q $item.Src) -map_metadata 0 -metadata major_brand= -metadata minor_version= -metadata compatible_brands= -movflags +faststart+use_metadata_tags -c:v $($c.Enc) -preset $PRESET -b:v $($item.Target) $tag$extra$color$audio-progress $(Q $item.ProgFile) -v warning $(Q $item.Out)"
   $item.Proc = Start-Process -FilePath 'ffmpeg' -ArgumentList $a -WindowStyle Hidden -PassThru -RedirectStandardError $item.ErrFile
   $null = $item.Proc.Handle; $item.UsedHw = $useHw
 }
